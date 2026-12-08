@@ -1,0 +1,19 @@
+/* Подсветка скопированных фрагментов (Рабин–Карп). */
+mark.plagiarism {
+  background-color: #ffd6de;
+  color: #7a0022;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
+.text-pane {
+  white-space: pre-wrap;
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+  padding: 12px;
+  max-height: 420px;
+  overflow-y: auto;
+  background: #fafafa;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}

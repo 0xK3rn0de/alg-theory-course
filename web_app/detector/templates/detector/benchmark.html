@@ -1,0 +1,105 @@
+{% extends "detector/base.html" %}
+{% block title %}Эксперименты — Детектор плагиата{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Лаборатория экспериментов</h1>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <form id="bench-form">
+      <label class="form-label" for="bench_text">Исходный текст</label>
+      <textarea class="form-control" id="bench_text" rows="5" required></textarea>
+      <div class="row g-2 mt-1">
+        <div class="col-md-2"><label class="form-label">k</label>
+          <input class="form-control" id="k" type="number" value="3" min="1"></div>
+        <div class="col-md-2"><label class="form-label">M</label>
+          <input class="form-control" id="num_perm" type="number" value="128" min="2"></div>
+        <div class="col-md-2"><label class="form-label">b</label>
+          <input class="form-control" id="bands" type="number" value="16" min="1"></div>
+        <div class="col-md-2"><label class="form-label">r</label>
+          <input class="form-control" id="rows" type="number" value="8" min="1"></div>
+        <div class="col-md-2"><label class="form-label">seed</label>
+          <input class="form-control" id="seed" type="number" value="42"></div>
+      </div>
+      <button class="btn btn-primary mt-3" type="submit">Запустить эксперимент</button>
+      <span id="bench-status" class="ms-3 small text-muted"></span>
+    </form>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4"><div class="card"><div class="card-body">
+    <h2 class="h6">1. Ошибка MinHash vs M</h2>
+    <canvas id="chart-error"></canvas>
+  </div></div></div>
+  <div class="col-lg-4"><div class="card"><div class="card-body">
+    <h2 class="h6">2. Время поиска: LSH vs перебор</h2>
+    <canvas id="chart-time"></canvas>
+  </div></div></div>
+  <div class="col-lg-4"><div class="card"><div class="card-body">
+    <h2 class="h6">3. S-кривая LSH</h2>
+    <canvas id="chart-scurve"></canvas>
+  </div></div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+document.getElementById('bench-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const status = document.getElementById('bench-status');
+  status.textContent = 'Эксперимент идёт (может занять до минуты)...';
+  const payload = {
+    text: document.getElementById('bench_text').value,
+    k: +document.getElementById('k').value,
+    num_perm: +document.getElementById('num_perm').value,
+    bands: +document.getElementById('bands').value,
+    rows: +document.getElementById('rows').value,
+    seed: +document.getElementById('seed').value,
+  };
+  const res = await fetch('/api/benchmark/', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) { status.textContent = JSON.stringify(data); return; }
+  status.textContent = 'Готово.';
+  const results = data.results;
+
+  const errChart = new Chart(document.getElementById('chart-error'), {
+    type: 'line',
+    data: {
+      labels: results.minhash_error.map((r) => r.m),
+      datasets: [
+        {label: '|J_exact − J_minhash|', data: results.minhash_error.map((r) => r.abs_error)},
+        {label: 'Теоретический порог 1/√M', data: results.minhash_error.map((r) => r.theoretical_bound),
+         borderDash: [6, 4]},
+      ],
+    },
+    options: {scales: {y: {beginAtZero: true}}},
+  });
+
+  new Chart(document.getElementById('chart-time'), {
+    type: 'line',
+    data: {
+      labels: results.lsh_vs_bruteforce.map((r) => r.corpus_size),
+      datasets: [
+        {label: 'LSH, мс', data: results.lsh_vs_bruteforce.map((r) => r.lsh_time_ms)},
+        {label: 'Полный перебор, мс', data: results.lsh_vs_bruteforce.map((r) => r.bruteforce_time_ms)},
+      ],
+    },
+    options: {scales: {y: {beginAtZero: true}}},
+  });
+
+  const scurve = results.s_curve;
+  new Chart(document.getElementById('chart-scurve'), {
+    type: 'line',
+    data: {
+      labels: scurve['b=16,r=8'].map((p) => p.s.toFixed(2)),
+      datasets: Object.entries(scurve).map(([label, pts]) => ({
+        label: label, data: pts.map((p) => p.p),
+      })),
+    },
+    options: {scales: {y: {beginAtZero: true, max: 1}}},
+  });
+});
+</script>
+{% endblock %}

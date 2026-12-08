@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: plagiarism_db
+      POSTGRES_USER: plagiarism_user
+      POSTGRES_PASSWORD: plagiarism_pass
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # На хосте порт 5432 часто занят локальным PostgreSQL, поэтому по умолчанию
+      # публикуем 5433. Контейнер web всё равно обращается к db:5432 внутри сети.
+      # Переопределить: DB_HOST_PORT=5544 docker compose up
+      - "${DB_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plagiarism_user -d plagiarism_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    command: >
+      sh -c "python web_app/manage.py migrate &&
+             python web_app/manage.py runserver 0.0.0.0:8000"
+    environment:
+      POSTGRES_DB: plagiarism_db
+      POSTGRES_USER: plagiarism_user
+      POSTGRES_PASSWORD: plagiarism_pass
+      DB_HOST: db
+      DB_PORT: "5432"
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

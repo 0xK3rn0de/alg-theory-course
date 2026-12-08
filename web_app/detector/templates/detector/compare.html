@@ -1,0 +1,126 @@
+{% extends "detector/base.html" %}
+{% block title %}Сравнение — Детектор плагиата{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Антиплагиат-инспектор</h1>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <form id="compare-form">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label" for="source_doc">Документ-источник</label>
+          <select class="form-select" id="source_doc" name="source_doc_id">
+            <option value="">— ввести текст —</option>
+            {% for doc in documents %}
+              <option value="{{ doc.id }}">{{ doc.title }} (#{{ doc.id }})</option>
+            {% endfor %}
+          </select>
+          <textarea class="form-control mt-2" id="source_text" rows="6"
+                    placeholder="Или вставьте исходный текст"></textarea>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="target_doc">Проверяемый документ</label>
+          <select class="form-select" id="target_doc" name="target_doc_id">
+            <option value="">— ввести текст —</option>
+            {% for doc in documents %}
+              <option value="{{ doc.id }}">{{ doc.title }} (#{{ doc.id }})</option>
+            {% endfor %}
+          </select>
+          <textarea class="form-control mt-2" id="target_text" rows="6"
+                    placeholder="Или вставьте проверяемый текст"></textarea>
+        </div>
+        <div class="col-12">
+          <details>
+            <summary class="small text-muted">Гиперпараметры</summary>
+            <div class="row g-2 mt-1">
+              <div class="col-md-2"><label class="form-label">k (шинг)</label>
+                <input class="form-control" id="k" type="number" value="3" min="1"></div>
+              <div class="col-md-2"><label class="form-label">M (хеш-функций)</label>
+                <input class="form-control" id="num_perm" type="number" value="128" min="2"></div>
+              <div class="col-md-2"><label class="form-label">Окно Рабина–Карпа</label>
+                <input class="form-control" id="rk_window" type="number" value="8" min="2"></div>
+              <div class="col-md-2 d-flex align-items-end">
+                <label class="form-check"><input class="form-check-input" id="by_chars" type="checkbox">
+                  по символам</label></div>
+              <div class="col-md-2 d-flex align-items-end">
+                <label class="form-check"><input class="form-check-input" id="save" type="checkbox" checked>
+                  сохранить результат</label></div>
+            </div>
+          </details>
+        </div>
+      </div>
+      <button class="btn btn-primary mt-3" type="submit">Сравнить</button>
+      <span id="cmp-status" class="ms-3 small text-muted"></span>
+    </form>
+  </div>
+</div>
+
+<div id="metrics-card" class="card mb-3 d-none">
+  <div class="card-body">
+    <h2 class="h5">Сводная таблица метрик</h2>
+    <table class="table table-sm table-bordered w-auto">
+      <tbody>
+        <tr><th>Exact Jaccard</th><td id="m-exact">—</td></tr>
+        <tr><th>MinHash Jaccard</th><td id="m-minhash">—</td></tr>
+        <tr><th>Абсолютная погрешность</th><td id="m-error">—</td></tr>
+        <tr><th>SimHash Hamming Distance</th><td id="m-hamming">—</td></tr>
+        <tr><th>SimHash схожесть</th><td id="m-sim">—</td></tr>
+        <tr><th>Время: MinHash, мс</th><td id="m-t-min">—</td></tr>
+        <tr><th>Время всего, мс</th><td id="m-t-total">—</td></tr>
+        <tr><th>Найдено фрагментов</th><td id="m-spans">—</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div id="side-by-side" class="row g-3 d-none">
+  <div class="col-md-6"><h2 class="h6">Источник</h2>
+    <div class="text-pane" id="source-pane"></div></div>
+  <div class="col-md-6"><h2 class="h6">Проверяемый</h2>
+    <div class="text-pane" id="target-pane"></div></div>
+</div>
+
+<script>
+const prefillSource = new URLSearchParams(location.search).get('source');
+if (prefillSource) document.getElementById('source_doc').value = prefillSource;
+
+function val(id) {
+  const el = document.getElementById(id);
+  return el.type === 'checkbox' ? el.checked : el.value;
+}
+
+document.getElementById('compare-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const status = document.getElementById('cmp-status');
+  status.textContent = 'Считаем...';
+  const payload = {
+    source_doc_id: val('source_doc') || undefined,
+    target_doc_id: val('target_doc') || undefined,
+    source_text: val('source_text'),
+    target_text: val('target_text'),
+    k: val('k'), num_perm: val('num_perm'), rk_window: val('rk_window'),
+    by_chars: val('by_chars'), save: val('save'),
+  };
+  const res = await fetch('/api/compare/', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) { status.textContent = JSON.stringify(data); return; }
+  status.textContent = '';
+  document.getElementById('metrics-card').classList.remove('d-none');
+  document.getElementById('m-exact').textContent = data.exact_jaccard.toFixed(4);
+  document.getElementById('m-minhash').textContent = data.minhash_jaccard.toFixed(4);
+  document.getElementById('m-error').textContent = data.abs_error.toFixed(4);
+  document.getElementById('m-hamming').textContent = data.simhash_hamming_distance;
+  document.getElementById('m-sim').textContent = data.simhash_similarity.toFixed(4);
+  document.getElementById('m-t-min').textContent = data.timings_ms.minhash.toFixed(2);
+  document.getElementById('m-t-total').textContent = data.timings_ms.total.toFixed(2);
+  document.getElementById('m-spans').textContent = data.matched_spans.length;
+  document.getElementById('side-by-side').classList.remove('d-none');
+  document.getElementById('source-pane').innerHTML = data.source_highlighted;
+  document.getElementById('target-pane').innerHTML = data.target_highlighted;
+});
+</script>
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "detector/base.html" %}
+{% block title %}Документы — Детектор плагиата{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">База документов</h1>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <h2 class="h5">Загрузить документ</h2>
+    <form id="upload-form" enctype="multipart/form-data">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label" for="title">Название</label>
+          <input class="form-control" id="title" name="title" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="k">Размер шинга k</label>
+          <input class="form-control" id="k" name="k" type="number" value="3" min="1">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="file">Файл .txt / .md</label>
+          <input class="form-control" id="file" name="file" type="file" accept=".txt,.md">
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="content">Или текст вручную</label>
+          <textarea class="form-control" id="content" name="content" rows="5"></textarea>
+        </div>
+      </div>
+      <button class="btn btn-primary mt-3" type="submit">Загрузить и проиндексировать</button>
+      <span id="upload-status" class="ms-3 small text-muted"></span>
+    </form>
+  </div>
+</div>
+
+<table class="table table-striped align-middle">
+  <thead>
+    <tr>
+      <th>#</th><th>Название</th><th>Шинг</th><th>SimHash (hex)</th><th>Длина</th><th></th>
+    </tr>
+  </thead>
+  <tbody id="doc-table-body">
+  {% for doc in documents %}
+    <tr data-id="{{ doc.id }}">
+      <td>{{ doc.id }}</td>
+      <td>{{ doc.title }}</td>
+      <td>{{ doc.shingle_size }}</td>
+      <td><code id="simhash-{{ doc.id }}"></code></td>
+      <td>{{ doc.content|length }}</td>
+      <td>
+        <a class="btn btn-sm btn-outline-secondary" href="/compare/?source={{ doc.id }}">Сравнить</a>
+        <button class="btn btn-sm btn-outline-danger delete-btn" data-id="{{ doc.id }}">Удалить</button>
+      </td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6" class="text-muted">База пуста. Загрузите первый документ.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<script>
+const simhashes = {{ documents|length }};
+document.querySelectorAll('[data-id]').forEach(async (row) => {
+  const id = row.dataset.id;
+  const res = await fetch(`/api/documents/${id}/`);
+  if (!res.ok) return;
+  const doc = await res.json();
+  const cell = document.getElementById(`simhash-${id}`);
+  if (cell && doc.simhash_value !== null) {
+    cell.textContent = (BigInt(doc.simhash_value) & ((1n<<64n)-1n)).toString(16).padStart(16, '0');
+  }
+});
+
+document.getElementById('upload-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = new FormData(e.target);
+  const status = document.getElementById('upload-status');
+  status.textContent = 'Загрузка...';
+  const res = await fetch('/api/documents/', {method: 'POST', body: form});
+  const data = await res.json();
+  if (res.ok) {
+    status.textContent = `Документ #${data.id} проиндексирован.`;
+    setTimeout(() => location.reload(), 600);
+  } else {
+    status.textContent = JSON.stringify(data);
+  }
+});
+
+document.querySelectorAll('.delete-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    if (!confirm('Удалить документ и очистить LSH-бакеты?')) return;
+    await fetch(`/api/documents/${btn.dataset.id}/`, {method: 'DELETE'});
+    location.reload();
+  });
+});
+</script>
+{% endblock %}

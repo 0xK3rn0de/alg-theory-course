@@ -1,0 +1,80 @@
+{% extends "detector/base.html" %}
+{% block title %}Поиск дубликатов — Детектор плагиата{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Поиск дубликатов по базе</h1>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <form id="search-form">
+      <label class="form-label" for="query_text">Текст для поиска</label>
+      <textarea class="form-control" id="query_text" rows="6" required></textarea>
+      <div class="row g-2 mt-1">
+        <div class="col-md-2"><label class="form-label">k</label>
+          <input class="form-control" id="k" type="number" value="3" min="1"></div>
+        <div class="col-md-2"><label class="form-label">M</label>
+          <input class="form-control" id="num_perm" type="number" value="128" min="2"></div>
+        <div class="col-md-2"><label class="form-label">Bands b</label>
+          <input class="form-control" id="bands" type="number" value="16" min="1"></div>
+        <div class="col-md-2"><label class="form-label">Rows r</label>
+          <input class="form-control" id="rows" type="number" value="8" min="1"></div>
+      </div>
+      <button class="btn btn-primary mt-3" type="submit">Найти дубликаты</button>
+      <span id="search-status" class="ms-3 small text-muted"></span>
+    </form>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-md-6">
+    <div class="card"><div class="card-body">
+      <h2 class="h6">Через LSH-индекс</h2>
+      <p class="small text-muted mb-1">Время, мс: <strong id="lsh-time">—</strong>,
+        кандидатов: <strong id="lsh-count">—</strong></p>
+      <ol id="lsh-results" class="list-group list-group-numbered"></ol>
+    </div></div>
+  </div>
+  <div class="col-md-6">
+    <div class="card"><div class="card-body">
+      <h2 class="h6">Полный перебор O(N)</h2>
+      <p class="small text-muted mb-1">Время, мс: <strong id="bf-time">—</strong>,
+        документов в базе: <strong id="corpus-size">—</strong></p>
+      <ol id="bf-results" class="list-group list-group-numbered"></ol>
+    </div></div>
+  </div>
+</div>
+
+<script>
+function renderList(el, rows) {
+  el.innerHTML = rows.slice(0, 10).map((r) =>
+    `<li class="list-group-item d-flex justify-content-between">
+       <span>${r.title}</span><span class="badge bg-secondary">${r.score.toFixed(3)}</span>
+     </li>`).join('') || '<li class="list-group-item text-muted">Ничего не найдено</li>';
+}
+
+document.getElementById('search-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const status = document.getElementById('search-status');
+  status.textContent = 'Ищем...';
+  const payload = {
+    text: document.getElementById('query_text').value,
+    k: +document.getElementById('k').value,
+    num_perm: +document.getElementById('num_perm').value,
+    bands: +document.getElementById('bands').value,
+    rows: +document.getElementById('rows').value,
+  };
+  const res = await fetch('/api/search/', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) { status.textContent = JSON.stringify(data); return; }
+  status.textContent = '';
+  document.getElementById('lsh-time').textContent = data.lsh.time_ms.toFixed(2);
+  document.getElementById('lsh-count').textContent = data.lsh.candidates.length;
+  document.getElementById('bf-time').textContent = data.bruteforce.time_ms.toFixed(2);
+  document.getElementById('corpus-size').textContent = data.corpus_size;
+  renderList(document.getElementById('lsh-results'), data.lsh.results);
+  renderList(document.getElementById('bf-results'), data.bruteforce.results);
+});
+</script>
+{% endblock %}

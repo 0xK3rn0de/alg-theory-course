@@ -1,0 +1,60 @@
+{% extends "detector/base.html" %}
+{% load tz %}
+{% block title %}Журнал действий — Детектор плагиата{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Журнал действий</h1>
+  <div>
+    <button id="refresh-logs-btn" class="btn btn-sm btn-outline-secondary">Обновить</button>
+    <button id="clear-logs-btn" class="btn btn-sm btn-outline-danger ms-1">Очистить</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <ul id="log-list" class="list-unstyled font-monospace small mb-0">
+      {% for entry in logs %}
+        <li class="py-1 border-bottom">[{{ entry.created_at|localtime|date:"d.m.Y H:i:s" }}] {{ entry.message }}</li>
+      {% empty %}
+        <li class="text-muted">Журнал пока пуст.</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+<script>
+function formatTime(iso) {
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+async function loadLogs() {
+  const res = await fetch('/api/logs/');
+  if (!res.ok) return;
+  const rows = await res.json();
+  const list = document.getElementById('log-list');
+  if (!rows.length) {
+    list.innerHTML = '<li class="text-muted">Журнал пока пуст.</li>';
+    return;
+  }
+  list.innerHTML = rows.map((r) =>
+    `<li class="py-1 border-bottom">[${formatTime(r.created_at)}] ${escapeHtml(r.message)}</li>`
+  ).join('');
+}
+
+document.getElementById('refresh-logs-btn').addEventListener('click', loadLogs);
+
+document.getElementById('clear-logs-btn').addEventListener('click', async () => {
+  if (!confirm('Очистить журнал действий?')) return;
+  await fetch('/api/logs/', {method: 'DELETE'});
+  loadLogs();
+});
+</script>
+{% endblock %}
